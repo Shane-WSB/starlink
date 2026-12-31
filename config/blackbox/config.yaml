@@ -1,9 +1,7 @@
 modules:
-  http_2xx:
-    prober: http
-    http:
-      preferred_ip_protocol: ip4
   icmp_ipv4:
     prober: icmp
+    timeout: 2s
     icmp:
       preferred_ip_protocol: ip4
+      ip_protocol_fallback: false

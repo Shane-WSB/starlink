@@ -3,3 +3,5 @@ data/prometheus/*
 data/grafana/*
 !data/grafana/.gitkeep
 .idea/
+
+grafana_admin.txt

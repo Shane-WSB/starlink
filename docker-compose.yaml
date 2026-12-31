@@ -1,55 +1,71 @@
-version: "3.3"
+version: "3.8"
 services:
   starlink_exporter:
-    image: "ghcr.io/danopstech/starlink_exporter:latest"
-    restart: always
+    image: node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+    command: ["node", "/app/server.mjs"]
+    user: "1000:1000"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     ports:
-      - "9817:9817"
-
-  speedtest_exporter:
-    image: "ghcr.io/danopstech/speedtest_exporter:latest"
-    restart: always
-    ports:
-      - "9092:9090"
+      - "10.192.74.20:13000:13000"
+    volumes:
+      - ./collector:/app:ro
+    networks: [dish, metrics]
 
   blackbox:
-    image: "ghcr.io/danopstech/blackbox_exporter:latest"
-    restart: always
-    user: "root"
-    ports:
-      - "9115:9115"
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_RAW]
+    security_opt: ["no-new-privileges:true"]
     volumes:
-      - type: bind
-        source: ./config/blackbox/config.yaml
-        target: /etc/blackbox_exporter/config.yml
+      - ./config/blackbox/config.yaml:/etc/blackbox_exporter/config.yml:ro
+    networks: [probes, metrics]
 
   prometheus:
-    image: "ghcr.io/danopstech/prometheus:latest"
-    restart: always
-    user: "root"
-    ports:
-      - "9090:9090"
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     volumes:
-      - type: bind
-        source: ./config/prometheus/prometheus.yml
-        target: /etc/prometheus/prometheus.yml
-      - type: bind
-        source: ./data/prometheus
-        target: /prometheus
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - history:/prometheus
+    networks: [metrics]
 
   grafana:
-    image: "ghcr.io/danopstech/grafana:latest"
-    restart: always
-    user: "root"
-    ports:
-      - "3000:3000"
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
-      - GF_INSTALL_PLUGINS=ae3e-plotly-panel
-      - GF_LOG_CONSOLE_LEVEL=warn
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin
+      GF_SERVER_ROOT_URL: http://10.192.74.20:13000/
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED: "true"
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/starlink.json
     volumes:
-      - type: bind
-        source: ./data/grafana
-        target: /var/lib/grafana
-      - type: bind
-        source: ./config/grafana/provisioning
-        target: /etc/grafana/provisioning/
+      - grafana_data:/var/lib/grafana
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana_admin.txt:/run/secrets/grafana_admin:ro
+    networks: [metrics]
+
+networks:
+  metrics:
+    internal: true
+  dish: {}
+  probes: {}
+
+volumes:
+  history: {}
+  grafana_data: {}

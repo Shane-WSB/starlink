@@ -1,0 +1,167 @@
+- resource: http://10.192.74.20:13000/api/datasources/proxy/uid/starlink-prom/api/v1/query
+  params:
+    query: '{__name__=~"starlink_dish_.+|probe_success|probe_icmp_duration_seconds",phase=~"rtt|"}'
+  headers:
+    Authorization: !secret starlink_grafana_header
+  scan_interval: 15
+  timeout: 8
+  sensor:
+  - name: Starlink Reader
+    unique_id: nas_starlink_reader
+    icon: mdi:satellite-uplink
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_up'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ (''Connected'' if v | float(0) > 0 else ''Offline'') if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_up'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+  - name: Starlink Status
+    unique_id: nas_starlink_status
+    icon: mdi:satellite-variant
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_outage'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ (''Outage'' if v | float(0) > 0 else ''Online'') if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_outage'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+  - name: Starlink Uptime
+    unique_id: nas_starlink_uptime
+    icon: mdi:timer-outline
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_uptime_seconds'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ (((v | int // 86400) ~ ''d '' ~ ((v | int % 86400) // 3600) ~ ''h '' ~ ((v | int % 3600) // 60) ~ ''m'')) if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_uptime_seconds'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+  - name: Starlink Download
+    unique_id: nas_starlink_download
+    icon: mdi:download-network-outline
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_downlink_bps'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ ((v | float(0) * 1e-06) | round(2)) if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_downlink_bps'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+    unit_of_measurement: Mbit/s
+    state_class: measurement
+  - name: Starlink Upload
+    unique_id: nas_starlink_upload
+    icon: mdi:upload-network-outline
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_uplink_bps'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ ((v | float(0) * 1e-06) | round(2)) if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_uplink_bps'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+    unit_of_measurement: Mbit/s
+    state_class: measurement
+  - name: Starlink Latency
+    unique_id: nas_starlink_latency
+    icon: mdi:timer-sand
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_pop_ping_latency_seconds'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ ((v | float(0) * 1000) | round(1)) if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_pop_ping_latency_seconds'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+    unit_of_measurement: ms
+    state_class: measurement
+  - name: Starlink Packet Loss
+    unique_id: nas_starlink_packet_loss
+    icon: mdi:chart-line-variant
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_pop_ping_drop_ratio'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ ((v | float(0) * 100) | round(2)) if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_pop_ping_drop_ratio'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+    unit_of_measurement: '%'
+    state_class: measurement
+  - name: Starlink Signal Quality
+    unique_id: nas_starlink_signal_quality
+    icon: mdi:signal
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_signal_quality'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ ((v | float(0) * 100) | round(1)) if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_signal_quality'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+    unit_of_measurement: '%'
+    state_class: measurement
+  - name: Starlink Obstructed Sky
+    unique_id: nas_starlink_obstructed_sky
+    icon: mdi:tree-outline
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_fraction_obstructed'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ ((v | float(0) * 100) | round(2)) if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_fraction_obstructed'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+    unit_of_measurement: '%'
+    state_class: measurement
+  - name: Starlink Ethernet
+    unique_id: nas_starlink_ethernet
+    icon: mdi:ethernet
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_ethernet_mbps'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ ((v | float(0) * 1) | round(0) | int) if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_ethernet_mbps'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+    unit_of_measurement: Mbit/s
+    state_class: measurement
+  - name: Starlink Heater
+    unique_id: nas_starlink_heater
+    icon: mdi:radiator
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_heating'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ (''Heating'' if v | float(0) > 0 else ''Off'') if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_heating'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+  - name: Starlink Obstruction
+    unique_id: nas_starlink_obstruction
+    icon: mdi:tree
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_currently_obstructed'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ (''Alert'' if v | float(0) > 0 else ''Clear'') if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_currently_obstructed'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+  - name: Starlink Motors
+    unique_id: nas_starlink_motors
+    icon: mdi:engine-outline
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_alert_motors_stuck'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ (''Alert'' if v | float(0) > 0 else ''Clear'') if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_alert_motors_stuck'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+  - name: Starlink Thermal Shutdown
+    unique_id: nas_starlink_thermal_shutdown
+    icon: mdi:thermometer-alert
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_alert_thermal_shutdown'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ (''Alert'' if v | float(0) > 0 else ''Clear'') if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_alert_thermal_shutdown'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+  - name: Starlink Thermal Throttling
+    unique_id: nas_starlink_thermal_throttling
+    icon: mdi:thermometer
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_alert_thermal_throttle'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ (''Alert'' if v | float(0) > 0 else ''Clear'') if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_alert_thermal_throttle'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+  - name: Starlink Mast
+    unique_id: nas_starlink_mast
+    icon: mdi:angle-acute
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_alert_mast_not_near_vertical'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ (''Alert'' if v | float(0) > 0 else ''Clear'') if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_alert_mast_not_near_vertical'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+  - name: Starlink Ethernet Alert
+    unique_id: nas_starlink_ethernet_alert
+    icon: mdi:lan-disconnect
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_alert_ethernet'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ (''Alert'' if v | float(0) > 0 else ''Clear'') if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''starlink_dish_alert_ethernet'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+  - name: Starlink Cloudflare Status
+    unique_id: nas_starlink_cloudflare_status
+    icon: mdi:access-point-network
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''probe_success'') | selectattr(''metric.instance'',''eq'',''1.1.1.1'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ (''Reachable'' if v | float(0) > 0 else ''No reply'') if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''probe_success'') | selectattr(''metric.instance'',''eq'',''1.1.1.1'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+  - name: Starlink Cloudflare Ping
+    unique_id: nas_starlink_cloudflare_ping
+    icon: mdi:timer-outline
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''probe_icmp_duration_seconds'') | selectattr(''metric.instance'',''eq'',''1.1.1.1'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ ((v | float(0) * 1000) | round(1)) if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''probe_icmp_duration_seconds'') | selectattr(''metric.instance'',''eq'',''1.1.1.1'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+    unit_of_measurement: ms
+    state_class: measurement
+  - name: Starlink Google Primary Status
+    unique_id: nas_starlink_google_primary_status
+    icon: mdi:access-point-network
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''probe_success'') | selectattr(''metric.instance'',''eq'',''8.8.8.8'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ (''Reachable'' if v | float(0) > 0 else ''No reply'') if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''probe_success'') | selectattr(''metric.instance'',''eq'',''8.8.8.8'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+  - name: Starlink Google Primary Ping
+    unique_id: nas_starlink_google_primary_ping
+    icon: mdi:timer-outline
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''probe_icmp_duration_seconds'') | selectattr(''metric.instance'',''eq'',''8.8.8.8'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ ((v | float(0) * 1000) | round(1)) if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''probe_icmp_duration_seconds'') | selectattr(''metric.instance'',''eq'',''8.8.8.8'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+    unit_of_measurement: ms
+    state_class: measurement
+  - name: Starlink Google Secondary Status
+    unique_id: nas_starlink_google_secondary_status
+    icon: mdi:access-point-network
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''probe_success'') | selectattr(''metric.instance'',''eq'',''8.8.4.4'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ (''Reachable'' if v | float(0) > 0 else ''No reply'') if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''probe_success'') | selectattr(''metric.instance'',''eq'',''8.8.4.4'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+  - name: Starlink Google Secondary Ping
+    unique_id: nas_starlink_google_secondary_ping
+    icon: mdi:timer-outline
+    value_template: '{% set v = (value_json.data.result | selectattr(''metric.__name__'',''eq'',''probe_icmp_duration_seconds'') | selectattr(''metric.instance'',''eq'',''8.8.4.4'') | map(attribute=''value'') | first | default([0,none]))[1] %} {{ ((v | float(0) * 1000) | round(1)) if v is not none else none }}'
+    availability: '{{ (value_json.data.result | selectattr(''metric.__name__'',''eq'',''probe_icmp_duration_seconds'') | selectattr(''metric.instance'',''eq'',''8.8.4.4'') | map(attribute=''value'') | first | default([0,none]))[1] is not none }}'
+    unit_of_measurement: ms
+    state_class: measurement
+  - name: Starlink History Sync
+    unique_id: nas_starlink_history_sync
+    icon: mdi:clock-check-outline
+    device_class: timestamp
+    value_template: >-
+      {% set sample = (value_json.data.result | selectattr('metric.__name__','eq','starlink_dish_history_last_success_seconds') | map(attribute='value') | first | default([0,0]))[1] | float(0) %}
+      {{ as_datetime(sample).isoformat() if sample > 0 else none }}
+- resource: http://10.192.74.20:13000/api/datasources/proxy/uid/starlink-prom/api/v1/series
+  params:
+    'match[]': starlink_outage_event
+  headers:
+    Authorization: !secret starlink_grafana_header
+  scan_interval: 30
+  timeout: 8
+  sensor:
+  - name: Starlink Outage History
+    unique_id: nas_starlink_outage_history
+    icon: mdi:timeline-clock-outline
+    json_attributes:
+      - data
+    availability: "{{ value_json.get('status') == 'success' and value_json.get('data') is not none }}"
+    value_template: >-
+      {% set cutoff = ((as_timestamp(now()) - 1209600) * 1000) | int | string %}
+      {{ value_json.data | selectattr('start_ms','ge',cutoff) | unique(attribute='start_ms') | list | count }}

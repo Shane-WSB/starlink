@@ -1,0 +1,220 @@
+title: Starlink
+views:
+- title: Overview
+  path: overview
+  icon: mdi:satellite-variant
+  cards:
+  - type: vertical-stack
+    cards:
+    - type: grid
+      square: false
+      columns: 2
+      cards:
+      - type: tile
+        entity: sensor.starlink_status
+        name: Status
+      - type: tile
+        entity: sensor.starlink_uptime
+        name: Uptime
+      - type: tile
+        entity: sensor.starlink_download
+        name: Download
+      - type: tile
+        entity: sensor.starlink_upload
+        name: Upload
+      - type: tile
+        entity: sensor.starlink_latency
+        name: Latency
+      - type: tile
+        entity: sensor.starlink_packet_loss
+        name: Packet Loss
+    - type: history-graph
+      title: Live traffic
+      hours_to_show: 1
+      entities:
+      - entity: sensor.starlink_download
+        name: Download
+      - entity: sensor.starlink_upload
+        name: Upload
+    - type: button
+      name: Open Starlink in Grafana
+      icon: mdi:chart-areaspline
+      icon_height: 32px
+      tap_action:
+        action: url
+        url_path: http://10.192.74.20:13000/d/GG3mnflGz/starlink
+  - type: vertical-stack
+    cards:
+    - type: grid
+      square: false
+      columns: 2
+      cards:
+      - type: tile
+        entity: sensor.starlink_signal_quality
+        name: Signal Quality
+      - type: tile
+        entity: sensor.starlink_obstructed_sky
+        name: Obstructed Sky
+      - type: tile
+        entity: sensor.starlink_ethernet
+        name: Ethernet
+      - type: tile
+        entity: sensor.starlink_heater
+        name: Heater
+    - type: history-graph
+      title: Starlink latency
+      hours_to_show: 1
+      entities:
+      - entity: sensor.starlink_latency
+        name: Latency
+    - type: history-graph
+      title: Packet loss
+      hours_to_show: 1
+      entities:
+      - entity: sensor.starlink_packet_loss
+        name: Packet Loss
+  - type: vertical-stack
+    cards:
+    - type: markdown
+      title: Recent outages
+      content: |-
+        {% set history = 'sensor.starlink_outage_history' %}
+        {% set raw = state_attr(history, 'data') or [] %}
+        {% set cutoff = ((as_timestamp(now()) - 1209600) * 1000) | int | string %}
+        {% set events = raw | selectattr('start_ms', 'ge', cutoff) | sort(attribute='start_ms', reverse=true) | unique(attribute='start_ms') | list %}
+        {% set sync = as_timestamp(states('sensor.starlink_history_sync'), 0) %}
+        {% if is_state('sensor.starlink_status','Outage') %}**Outage in progress.** Duration will appear when the dish records recovery.
+
+        {% endif %}
+        {% if not has_value(history) %}**Outage history is unavailable.**
+        {% else %}
+        {% if as_timestamp(now()) - sync > 180 %}**Dish history has not refreshed recently.**
+
+        {% endif %}
+        {% if events %}
+        Started (MT) | Duration | Cause
+        :--- | ---: | :---
+        {% for e in events[:4] -%}
+        {% set ms = e.duration_ms | int -%}
+        {{ (e.start_ms | float / 1000) | timestamp_custom('%b %d, %H:%M:%S',true) }} | {% if ms < 1000 %}{{ ms }} ms{% elif ms < 60000 %}{{ '%.3f' | format(ms / 1000) }} s{% else %}{{ ms // 60000 }}m {{ '%.1f' | format((ms % 60000) / 1000) }}s{% endif %} | {{ e.reason }}
+        {% endfor %}
+        {% else %}No completed outages recorded in the past 14 days.
+        {% endif %}
+        [View all outages](/dashboard-starlink/outages)
+        {% endif %}
+    - type: entities
+      title: Dish health
+      show_header_toggle: false
+      entities:
+      - entity: sensor.starlink_reader
+        name: Reader
+      - entity: sensor.starlink_obstruction
+        name: Obstruction
+      - entity: sensor.starlink_motors
+        name: Motors
+      - entity: sensor.starlink_thermal_shutdown
+        name: Thermal Shutdown
+      - entity: sensor.starlink_thermal_throttling
+        name: Thermal Throttling
+      - entity: sensor.starlink_mast
+        name: Mast
+      - entity: sensor.starlink_ethernet_alert
+        name: Ethernet Alert
+    - type: history-graph
+      title: Connection history
+      hours_to_show: 24
+      entities:
+      - entity: sensor.starlink_status
+        name: Status
+      - entity: sensor.starlink_obstruction
+        name: Obstruction
+- title: Public pings
+  path: pings
+  icon: mdi:access-point-network
+  cards:
+  - type: vertical-stack
+    cards:
+    - type: entities
+      title: Public endpoints
+      show_header_toggle: false
+      entities:
+      - entity: sensor.starlink_cloudflare_status
+        name: Cloudflare · 1.1.1.1
+      - entity: sensor.starlink_google_primary_status
+        name: Google Primary · 8.8.8.8
+      - entity: sensor.starlink_google_secondary_status
+        name: Google Secondary · 8.8.4.4
+    - type: entities
+      title: Round-trip time
+      show_header_toggle: false
+      entities:
+      - entity: sensor.starlink_cloudflare_ping
+        name: Cloudflare Ping
+      - entity: sensor.starlink_google_primary_ping
+        name: Google Primary Ping
+      - entity: sensor.starlink_google_secondary_ping
+        name: Google Secondary Ping
+    - type: button
+      name: Open public pings in Grafana
+      icon: mdi:chart-line
+      icon_height: 32px
+      tap_action:
+        action: url
+        url_path: http://10.192.74.20:13000/d/basJpErMk/public-pings
+  - type: vertical-stack
+    cards:
+    - type: history-graph
+      title: Latency over the past hour
+      hours_to_show: 1
+      entities:
+      - entity: sensor.starlink_cloudflare_ping
+        name: Cloudflare Ping
+      - entity: sensor.starlink_google_primary_ping
+        name: Google Primary Ping
+      - entity: sensor.starlink_google_secondary_ping
+        name: Google Secondary Ping
+    - type: history-graph
+      title: Reachability over 24 hours
+      hours_to_show: 24
+      entities:
+      - entity: sensor.starlink_cloudflare_status
+        name: Cloudflare Status
+      - entity: sensor.starlink_google_primary_status
+        name: Google Primary Status
+      - entity: sensor.starlink_google_secondary_status
+        name: Google Secondary Status
+- title: Outages
+  path: outages
+  icon: mdi:timeline-clock-outline
+  cards:
+  - type: markdown
+    title: Dish outage history
+    content: |-
+      {% set history = 'sensor.starlink_outage_history' %}
+      {% set raw = state_attr(history, 'data') or [] %}
+      {% set cutoff = ((as_timestamp(now()) - 1209600) * 1000) | int | string %}
+      {% set events = raw | selectattr('start_ms', 'ge', cutoff) | sort(attribute='start_ms', reverse=true) | unique(attribute='start_ms') | list %}
+      {% set sync = as_timestamp(states('sensor.starlink_history_sync'), 0) %}
+      {% if is_state('sensor.starlink_status','Outage') %}**Outage in progress.** Duration will appear when the dish records recovery.
+
+      {% endif %}
+      {% if not has_value(history) %}**Outage history is unavailable.**
+      {% else %}
+      {% if as_timestamp(now()) - sync > 180 %}**Dish history has not refreshed recently.**
+
+      {% endif %}
+      **{{ events | count }} completed events** · Past 14 days · Mountain time
+
+      {% if events %}
+      Started (MT) | Duration | Cause
+      :--- | ---: | :---
+      {% for e in events -%}
+      {% set ms = e.duration_ms | int -%}
+      {{ (e.start_ms | float / 1000) | timestamp_custom('%b %d, %H:%M:%S',true) }} | {% if ms < 1000 %}{{ ms }} ms{% elif ms < 60000 %}{{ '%.3f' | format(ms / 1000) }} s{% else %}{{ ms // 60000 }}m {{ '%.1f' | format((ms % 60000) / 1000) }}s{% endif %} | {{ e.reason }}
+      {% endfor %}
+      {% else %}No completed outages recorded in the past 14 days.
+      {% endif %}
+      Startup is listed separately by cause. Packet-loss warnings and missing readings are excluded.
+
+      {% if sync %}Last dish sync {{ sync | timestamp_custom('%b %d, %H:%M:%S', true) }} MT{% endif %}
+      {% endif %}
