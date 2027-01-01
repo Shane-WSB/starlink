@@ -1,0 +1,55 @@
+name: StarlinkTV
+options:
+  deploymentTarget:
+    tvOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_LANGUAGE: en
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  StarlinkTV:
+    type: application
+    platform: tvOS
+    sources:
+      - Sources
+      - path: SkyData
+        type: folder
+    info:
+      path: Info.plist
+      properties:
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.shaneallen.StarlinkMonitor.orbits]
+        SkyObserver: "$(SKY_OBSERVER)"
+        CFBundleDisplayName: Starlink Monitor
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        NSLocalNetworkUsageDescription: Read connection statistics, outage history and the sky map directly from your Starlink dish on this network.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UIUserInterfaceStyle: Dark
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.shaneallen.StarlinkMonitor
+        TARGETED_DEVICE_FAMILY: "3"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "5"
+        ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
+  StarlinkTVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources: [Tests/Navigation.swift]
+    dependencies:
+      - target: StarlinkTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.shaneallen.StarlinkMonitor.UITests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  StarlinkTV:
+    build:
+      targets:
+        StarlinkTV: all
+    test:
+      targets: [StarlinkTVUITests]
