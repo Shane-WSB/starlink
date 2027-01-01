@@ -148,61 +148,66 @@ struct Plot: View {
 }
 
 struct Diagnostics: View {
+    @AppStorage("clockFormat") private var clock = ClockFormat.system
     @ObservedObject var feed: Feed
     var body: some View {
         let c = feed.current
-        return VStack(alignment: .leading, spacing: 28) {
-            Text("Dish health").font(.system(size: 52, weight: .semibold)).frame(height: 84)
+        let history = feed.historyError ? nil : feed.history
+        let seconds = min(history?.power.count ?? 0, 900)
+        let period = seconds == 900 ? "15 min" : "\(seconds) s"
+        return VStack(alignment: .leading, spacing: 26) {
+            HStack {
+                Text("Dish health").font(.system(size: 52, weight: .semibold))
+                Spacer()
+                if let date = c?.readAt {
+                    Text("Last reading  " + clock.time(date, seconds: true))
+                        .font(.system(size: 26)).foregroundStyle(Color.frost)
+                }
+            }.frame(height: 84)
             HStack(alignment: .top, spacing: 26) {
                 VStack(spacing: 0) {
                     row("Connection", c.map { $0.outage ? "Outage" : "Online" } ?? "Unavailable")
                     row("Uptime", c?.elapsed ?? "—")
-                    row("Signal quality", fixed(c?.quality) + "%")
-                    row("Obstructed sky", fixed(c?.obstructed, 2) + "%")
+                    row("Signal quality", c?.quality.map { fixed($0) + "%" } ?? "—")
+                    row("Obstructed sky", c?.obstructed.map { fixed($0, 2) + "%" } ?? "—")
                     row("Ethernet", c.map { "\($0.ethernet) Mbps" } ?? "—")
                     row("Heater", c?.heating.map { $0 ? "Heating" : "Off" } ?? "—")
                     row("Obstruction", c?.blocked.map { $0 ? "Blocked" : "Clear" } ?? "—", last: true)
-                }.padding(.horizontal, 42).padding(.vertical, 14).panel()
-                VStack(alignment: .leading, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Label("Alerts", systemImage: "exclamationmark.triangle").font(
-                            .system(size: 34, weight: .semibold))
+                }.padding(.horizontal, 38).padding(.vertical, 14).panel()
+                VStack(spacing: 0) {
+                    row("Hardware", c?.hardware ?? "—")
+                    row("Firmware", c?.firmware ?? "—")
+                    row("GPS satellites", c?.gpsSatellites.map(String.init) ?? "Unavailable")
+                    row("Connected Starlink satellites", "Not reported")
+                    row(
+                        seconds > 0 ? "Average power · " + period : "Average power",
+                        history?.averageWatts.map { fixed($0, 1) + " W" } ?? "Unavailable")
+                    row("Local connection", "192.168.100.1")
+                    HStack {
+                        Label("Alerts", systemImage: "exclamationmark.triangle").foregroundStyle(Color.frost)
+                        Spacer()
                         if let warnings = c?.warnings {
-                            if warnings.isEmpty {
-                                Text("No active alerts").foregroundStyle(Color.good)
-                            } else {
-                                Text(warnings.joined(separator: " · ")).foregroundStyle(Color.amber)
-                            }
+                            Text(warnings.isEmpty ? "No active alerts" : warnings.joined(separator: " · "))
+                                .foregroundStyle(warnings.isEmpty ? Color.good : .amber)
+                                .multilineTextAlignment(.trailing).minimumScaleFactor(0.63)
                         } else {
-                            Text("Alert status unavailable").foregroundStyle(Color.frost)
+                            Text("Unavailable")
                         }
-                    }.font(.system(size: 30)).frame(maxWidth: .infinity, alignment: .leading).padding(40).panel()
-                    VStack(alignment: .leading, spacing: 14) {
-                        Label("Local connection", systemImage: "network").font(
-                            .system(size: 34, weight: .semibold))
-                        Text("192.168.100.1").font(.system(size: 32)).monospacedDigit()
-                        Text(
-                            feed.statusError
-                                ?? "Reads directly from the dish. No cloud account or internet speed test is used."
-                        )
-                        .foregroundStyle(Color.frost).font(.system(size: 28)).fixedSize(
-                            horizontal: false, vertical: true)
-                        if let date = c?.readAt {
-                            Text("Last reading  " + date.formatted(date: .omitted, time: .standard))
-                                .foregroundStyle(Color.frost).font(.system(size: 26))
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(40).panel()
-                }
+                    }.font(.system(size: 30)).frame(minHeight: 84)
+                }.padding(.horizontal, 38).padding(.vertical, 14).panel()
             }
-        }.padding(.top, 38)
+            if let error = feed.statusError {
+                Text(error).foregroundStyle(Color.amber).font(.system(size: 26))
+            }
+        }.padding(.top, 20)
     }
     func row(_ name: String, _ value: String, last: Bool = false) -> some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 20) {
                 Text(name).foregroundStyle(Color.frost)
-                Spacer()
-                Text(value).fontWeight(.medium)
-            }.font(.system(size: 31)).frame(height: 91)
+                Spacer(minLength: 0)
+                Text(value).fontWeight(.medium).monospacedDigit()
+            }.font(.system(size: 30)).lineLimit(1).minimumScaleFactor(0.72).frame(height: 84)
             if !last { Divider() }
         }
     }

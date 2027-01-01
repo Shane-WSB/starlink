@@ -6,15 +6,31 @@ import SwiftUI
     @Published var statusError: String?
     @Published var historyError = false
 
+    @Published private(set) var notice: OutageNotice?
+    private var tracker = OutageTracker()
+
+    func clearAlert() {
+        tracker = OutageTracker()
+        notice = nil
+    }
+
     func watchStatus() async {
         while !Task.isCancelled {
             do {
                 let reading = try await Dish.status()
                 try Task.checkCancellation()
                 current = reading
+                let defaults = UserDefaults.standard
+                let delay =
+                    (defaults.object(forKey: "alertDelay") as? Int).flatMap(AlertDelay.init(rawValue:)) ?? .five
+                notice = tracker.sample(
+                    offline: reading.outage, cause: reading.outageCause,
+                    at: ProcessInfo.processInfo.systemUptime, delay: delay,
+                    recovery: !defaults.bool(forKey: "muteRecovery"))
                 statusError = nil
             } catch {
                 if Task.isCancelled { return }
+                clearAlert()
                 current = nil
                 statusError =
                     error is DishError
@@ -71,11 +87,24 @@ enum Page: String, CaseIterable {
     case outages = "Outages"
     case dish = "Dish"
     case sky = "Sky View"
+    case settings = "Settings"
+    static let ranges = [1, 5, 15]
+    var icon: String {
+        switch self {
+        case .overview: "square.grid.2x2.fill"
+        case .traffic: "chart.xyaxis.line"
+        case .outages: "exclamationmark.triangle.fill"
+        case .dish: "antenna.radiowaves.left.and.right"
+        case .sky: "moon.stars.fill"
+        case .settings: "gearshape.fill"
+        }
+    }
 }
 enum Target: Hashable {
     case page(Page)
     case window(Int)
-    case older, newer, refreshSky
+    case older, newer, refreshSky, pip
+    case preference(String)
 }
 extension View {
     @ViewBuilder func remoteButton(selected: Bool = false, focused: Bool = false) -> some View {
@@ -112,9 +141,15 @@ extension View {
 
 struct Monitor: View {
     @Environment(\.scenePhase) var phase
+    @StateObject private var floating = FloatingMonitor()
     @StateObject private var feed = Feed()
-    @State private var page = Page.overview
-    @State private var interval = 15
+    @AppStorage("overviewLayout") private var layout = OverviewLayout()
+    @State private var testPiP = ProcessInfo.processInfo.environment["STARLINK_START_PIP"] == "1"
+    @AppStorage("chartMinutes") private var chartMinutes = 15
+    @AppStorage("clockFormat") private var clock = ClockFormat.system
+    @State private var page =
+        Page(rawValue: UserDefaults.standard.string(forKey: "startupPage") ?? "") ?? .overview
+    @State private var interval = UserDefaults.standard.object(forKey: "chartMinutes") as? Int ?? 15
     @State private var offset = 0
     @FocusState private var focus: Target?
 
@@ -125,16 +160,28 @@ struct Monitor: View {
                 Image("Horizon").resizable().frame(width: 1920, height: 640)
                     .opacity(page == .overview ? 1 : 0.23)
                 VStack(spacing: 0) {
-                    header.frame(height: 80).padding(.top, 54)
+                    header.frame(height: 44).padding(.top, 46)
                     switch page {
                     case .overview: overview
                     case .traffic: traffic
                     case .outages: outages
                     case .dish: Diagnostics(feed: feed)
                     case .sky: SkyView(connection: feed.current, focus: $focus)
+                    case .settings: AppSettings(floating: floating, feed: feed, focus: $focus)
                     }
                     Spacer(minLength: 0)
+                    bottomBar.frame(height: 100).padding(.bottom, 46)
                 }.padding(.horizontal, 88)
+                if floating.running {
+                    LivePreview(display: floating.display)
+                        .frame(
+                            width: 234 * CGFloat(floating.style.layout.width)
+                                / CGFloat(floating.style.layout.height), height: 234
+                        )
+                        .opacity(floating.active ? 0 : 1).allowsHitTesting(false)
+                        .padding(.top, 158)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
             }
             .frame(width: 1920, height: 1080)
             .scaleEffect(min(proxy.size.width / 1920, proxy.size.height / 1080))
@@ -142,45 +189,78 @@ struct Monitor: View {
         }
         .ignoresSafeArea()
         .onMoveCommand { direction in
-            // The controls sit to the right of the top tabs. Keep vertical moves
-            // within the current screen regardless of the remote's focus angle.
-            if direction == .down, case .page = focus {
+            if direction == .up, case .page = focus {
+                if page == .settings { focus = AppSettings.firstControl }
                 if page == .sky { focus = .refreshSky }
                 if page == .traffic { focus = .window(interval) }
                 if page == .outages, let count = feed.history?.events.count, count > 7 {
                     focus = offset + 7 < count ? .older : .newer
                 }
-            } else if direction == .up {
+            } else if direction == .down, page != .settings {
                 focus = .page(page)
             }
         }
+        .defaultFocus($focus, .page(page))
+        .onChange(of: chartMinutes) { _, newValue in interval = newValue }
         .onAppear {
-            if ProcessInfo.processInfo.environment["STARLINK_TAB"] == "sky" { page = .sky }
+            switch ProcessInfo.processInfo.environment["STARLINK_TAB"] {
+            case "settings": page = .settings
+            case "sky": page = .sky
+            case "dish": page = .dish
+            default: break
+            }
             focus = .page(page)
         }
         .onChange(of: focus) { old, target in
-            if case .page(let p) = target {
-                // tvOS may choose the tab geometrically nearest the lower control.
-                // Up should always return to the tab owning that control.
-                switch old {
-                case .window, .older, .newer, .refreshSky:
-                    if p != page {
-                        focus = .page(page)
-                        return
-                    }
-                default: break
+            // Keep vertical movement within the active tab even when tvOS
+            // resolves the nearest control before delivering the move command.
+            switch (old, target) {
+            case (.page(.settings), .preference), (.pip, .preference):
+                if target != AppSettings.firstControl { focus = AppSettings.firstControl }
+            case (.window, .page), (.older, .page), (.newer, .page), (.refreshSky, .page), (.preference, .page),
+                (.window, .pip), (.older, .pip), (.newer, .pip), (.refreshSky, .pip), (.preference, .pip):
+                if target != .page(page) {
+                    focus = .page(page)
+                    return
                 }
+            default: break
+            }
+            if case .page(let p) = target {
                 if page != p { offset = 0 }
                 page = p
             }
         }
         .onChange(of: phase) { _, state in
             if state != .active {
-                feed.current = nil
+                if !floating.running { feed.current = nil }
                 feed.history = nil
             }
         }
-        .task(id: phase) { if phase == .active { await feed.watchStatus() } }
+        .task(id: phase == .active || floating.running) {
+            if phase == .active || floating.running {
+                await feed.watchStatus()
+            } else {
+                feed.current = nil
+                feed.clearAlert()
+            }
+        }
+        .alert(
+            "Picture in Picture",
+            isPresented: Binding(get: { floating.failure != nil }, set: { if !$0 { floating.failure = nil } })
+        ) {
+            Button("OK", role: .cancel) { floating.failure = nil }
+        } message: {
+            Text(floating.failure ?? "")
+        }
+        .task(id: phase) {
+            if phase == .active && testPiP {
+                try? await Task.sleep(for: .seconds(1))
+                if !Task.isCancelled {
+                    testPiP = false
+                    floating.toggle(feed: feed)
+                }
+            }
+        }
         .task(id: phase) { if phase == .active { await feed.watchHistory() } }
         .task(id: phase) {
             guard phase == .active else { return }
@@ -193,6 +273,7 @@ struct Monitor: View {
 
     var header: some View {
         ZStack {
+            if let notice = feed.notice { AlertBanner(notice: notice) }
             HStack(spacing: 16) {
                 Image("StarlinkLogo")
                     .resizable()
@@ -201,25 +282,55 @@ struct Monitor: View {
                     .accessibilityLabel("Starlink")
                 Spacer()
                 TimelineView(.periodic(from: .now, by: 1)) { clock in
-                    Text(clock.date, style: .time).font(.system(size: 31, weight: .medium)).monospacedDigit()
-                        .fixedSize()
+                    Text(self.clock.time(clock.date)).font(.system(size: 31, weight: .medium)).monospacedDigit()
+                        .fixedSize().opacity(floating.active ? 0 : 1)
                 }
             }
-            HStack(spacing: 20) {
-                ForEach(Page.allCases, id: \.self) { p in
-                    Button(p.rawValue) { page = p }
-                        .remoteButton(selected: page == p, focused: focus == .page(p))
-                        .focused($focus, equals: .page(p)).accessibilityIdentifier(p.rawValue)
-                }
-            }.font(.system(size: 28, weight: .semibold)).controlSize(.small).controlGroup()
         }
+    }
+
+    private var bottomBar: some View {
+        HStack(spacing: 6) {
+            ForEach(Page.allCases, id: \.self) { p in
+                barButton(p.rawValue, icon: p.icon, target: .page(p), selected: page == p) {
+                    if p == .settings { focus = AppSettings.firstControl } else { page = p }
+                }
+                .accessibilityIdentifier(p.rawValue)
+                .accessibilityAddTraits(page == p ? .isSelected : [])
+            }
+            // This is an action, so moving focus onto it leaves the current page open.
+            barButton(
+                floating.active ? "Stop PiP" : "Picture in Picture",
+                icon: floating.active ? "pip.exit" : "pip.enter", target: .pip, selected: floating.active
+            ) {
+                floating.toggle(feed: feed)
+            }
+            .accessibilityLabel(floating.active ? "Stop Picture in Picture" : "Picture in Picture")
+            .accessibilityIdentifier("Floating monitor")
+        }.padding(8).tabMaterial()
+    }
+
+    private func barButton(
+        _ title: String, icon: String, target: Target, selected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let focused = focus == target
+        return Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 30, weight: .medium)).frame(height: 34)
+                Text(title).font(.system(size: 23, weight: .semibold)).lineLimit(1)
+            }
+            .frame(width: target == .pip ? 232 : 164, height: 84)
+            .foregroundStyle(focused ? Color.ink : selected ? Color.aqua : Color.white)
+            .background(focused ? Color.white : selected ? Color.aqua.opacity(0.14) : .clear, in: Capsule())
+        }.buttonStyle(TabStyle()).focused($focus, equals: target)
+            .accessibilityLabel(title)
     }
 
     var overview: some View {
         let c = feed.current
         let error = feed.statusError
-        let status = c == nil ? (error == nil ? "Connecting" : "Unavailable") : c!.outage ? "Outage" : "Online"
-        let tint: Color = c == nil ? .frost : c!.outage ? .amber : .good
+        let tint: Color = c.map { $0.outage ? .amber : .good } ?? .frost
         return VStack(spacing: 24) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 15) {
@@ -227,34 +338,29 @@ struct Monitor: View {
                     Text("DISH CONNECTION").font(.system(size: 23, weight: .semibold)).tracking(4).foregroundStyle(
                         tint)
                 }
-                Text(status).font(.system(size: 105, weight: .semibold)).tracking(-4)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Dish connection")
+                .accessibilityValue(
+                    c.map { $0.outage ? "Outage" : "Online" } ?? (error == nil ? "Connecting" : "Unavailable"))
                 if let c {
-                    Text("Uptime  \(c.elapsed)").font(.system(size: 32, weight: .medium)).foregroundStyle(
-                        Color.frost)
+                    if c.outage {
+                        Text(c.outageCause.map { "Outage  ·  " + $0 } ?? "Outage")
+                            .font(.system(size: 36, weight: .semibold)).foregroundStyle(Color.amber)
+                    } else {
+                        Text("Uptime  \(c.elapsed)").font(.system(size: 34, weight: .medium))
+                            .foregroundStyle(Color.frost)
+                    }
                 } else if let error {
                     Text(error + " Retrying…").font(.system(size: 26)).foregroundStyle(Color.frost).frame(
                         width: 770, alignment: .leading)
                 } else {
                     Text("Reading your local dish…").font(.system(size: 30)).foregroundStyle(Color.frost)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading).frame(height: 288)
-            HStack(spacing: 0) {
-                Metric(
-                    label: "Download", icon: "arrow.down", color: .aqua, number: fixed(c?.download, 2),
-                    unit: "Mbps")
-                separator
-                Metric(label: "Upload", icon: "arrow.up", color: .lilac, number: fixed(c?.upload, 2), unit: "Mbps")
-                separator
-                Metric(
-                    label: "Latency", icon: "waveform.path.ecg", color: .good, number: fixed(c?.latency),
-                    unit: "ms")
-                separator
-                Metric(
-                    label: "Packet loss", icon: "chart.bar.xaxis", color: .amber, number: fixed(c?.loss, 2),
-                    unit: "%")
-            }.frame(height: 178).panel()
+            }.frame(maxWidth: .infinity, alignment: .leading).frame(height: 156)
+            OverviewMetrics(layout: layout, feed: feed)
             HStack(spacing: 24) {
-                TrafficPanel(history: feed.history, minutes: 15, stale: feed.historyError).frame(width: 976)
+                TrafficPanel(history: feed.history, minutes: chartMinutes, stale: feed.historyError).frame(
+                    width: 976)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
                         Text("Recent outages").font(.system(size: 33, weight: .semibold))
@@ -262,16 +368,13 @@ struct Monitor: View {
                         if feed.historyError { Text("Stale").foregroundStyle(Color.amber).font(.system(size: 24)) }
                     }.padding(.bottom, 12)
                     if let events = feed.history?.events, !events.isEmpty {
-                        ForEach(events.prefix(3)) { event in
+                        ForEach(events.prefix(4)) { event in
                             Divider()
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(event.reason).font(.system(size: 28, weight: .medium))
-                                    Text(
-                                        event.date.formatted(
-                                            .dateTime.month(.abbreviated).day().hour().minute().second())
-                                    )
-                                    .font(.system(size: 23)).foregroundStyle(Color.frost)
+                                    Text(clock.stamp(event.date))
+                                        .font(.system(size: 23)).foregroundStyle(Color.frost)
                                 }
                                 Spacer()
                                 Text(event.duration).font(.system(size: 30, weight: .medium)).monospacedDigit()
@@ -282,10 +385,9 @@ struct Monitor: View {
                     }
                 }.padding(.horizontal, 38).padding(.vertical, 28).frame(maxWidth: .infinity, maxHeight: .infinity)
                     .panel()
-            }.frame(height: 366)
+            }.frame(height: 448)
         }
     }
-    var separator: some View { Rectangle().fill(.white.opacity(0.13)).frame(width: 1, height: 95) }
 
     var traffic: some View {
         VStack(spacing: 24) {
@@ -293,7 +395,7 @@ struct Monitor: View {
                 Text("Network traffic").font(.system(size: 52, weight: .semibold))
                 Spacer()
                 HStack(spacing: 20) {
-                    ForEach([1, 5, 15], id: \.self) { m in
+                    ForEach(Page.ranges, id: \.self) { m in
                         Button("\(m) min") { interval = m }
                             .remoteButton(selected: interval == m, focused: focus == .window(m))
                             .focused($focus, equals: .window(m))
@@ -301,7 +403,7 @@ struct Monitor: View {
                 }.font(.system(size: 28, weight: .semibold)).controlSize(.small).controlGroup()
             }.frame(height: 88)
             TrafficPanel(history: feed.history, minutes: interval, stale: feed.historyError, detail: true).frame(
-                height: 370)
+                height: 350)
             HStack(spacing: 24) {
                 DetailChart(
                     title: "Latency", samples: feed.history?.latency ?? [], color: .good, unit: "ms",
@@ -309,8 +411,8 @@ struct Monitor: View {
                 DetailChart(
                     title: "Packet loss", samples: feed.history?.loss ?? [], color: .amber, unit: "%",
                     minutes: interval)
-            }.frame(height: 304)
-        }.padding(.top, 38)
+            }.frame(height: 296)
+        }.padding(.top, 18)
     }
 
     var outages: some View {
@@ -348,7 +450,9 @@ struct Monitor: View {
                 if feed.historyError {
                     Text("History unavailable. Retrying…").foregroundStyle(Color.amber)
                 } else if let date = feed.history?.since {
-                    Text("Dish log since \(date.formatted(date:.abbreviated,time:.shortened))")
+                    Text(
+                        "Dish log since \(date.formatted(date: .abbreviated, time: .omitted))  \(clock.time(date))"
+                    )
                 }
                 Spacer()
                 Text("Local time  ·  \(TimeZone.current.abbreviation() ?? TimeZone.current.identifier)")
@@ -366,13 +470,12 @@ struct Monitor: View {
                     EmptyHistory(feed: feed).frame(height: 240)
                 }
             }.padding(.horizontal, 40).padding(.vertical, 10).panel()
-        }.padding(.top, 38)
+        }.padding(.top, 18)
     }
 
     func stamp(_ d: Date) -> String {
         let rounded = Date(timeIntervalSince1970: (d.timeIntervalSince1970 * 1000).rounded() / 1000)
-        return rounded.formatted(
-            .dateTime.month(.abbreviated).day().hour().minute().second().secondFraction(.fractional(3)))
+        return clock.stamp(rounded, milliseconds: true)
     }
     func tableRow(_ values: [String], heading: Bool) -> some View {
         HStack(spacing: 10) {
@@ -382,7 +485,7 @@ struct Monitor: View {
             Text(values[3]).frame(width: 250, alignment: .trailing)
         }.font(.system(size: heading ? 26 : 30, weight: heading ? .semibold : .regular)).monospacedDigit()
             .foregroundStyle(heading ? Color.frost : .white).lineLimit(1).minimumScaleFactor(0.75)
-            .frame(height: heading ? 68 : 80)
+            .frame(height: heading ? 62 : 72)
     }
 }
 struct EmptyHistory: View {
@@ -394,5 +497,20 @@ struct EmptyHistory: View {
                 : feed.history == nil ? "Reading history…" : "No completed outages in the dish log."
         )
         .font(.system(size: 28)).foregroundStyle(Color.frost).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct TabStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(configuration.isPressed ? 0.94 : 1)
+    }
+}
+extension View {
+    @ViewBuilder fileprivate func tabMaterial() -> some View {
+        if #available(tvOS 26.0, *) {
+            self.glassEffect(.regular, in: .capsule)
+        } else {
+            self.background(.ultraThinMaterial, in: Capsule())
+        }
     }
 }

@@ -19,7 +19,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        UIBackgroundModes: [fetch]
+        UIBackgroundModes: [fetch, audio]
         BGTaskSchedulerPermittedIdentifiers: [com.shaneallen.StarlinkMonitor.orbits]
         SkyObserver: "$(SKY_OBSERVER)"
         CFBundleDisplayName: Starlink Monitor
@@ -34,7 +34,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.shaneallen.StarlinkMonitor
         TARGETED_DEVICE_FAMILY: "3"
         MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "5"
+        CURRENT_PROJECT_VERSION: "16"
         ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
   StarlinkTVUITests:
     type: bundle.ui-testing

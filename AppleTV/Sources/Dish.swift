@@ -3,8 +3,11 @@ import Foundation
 enum DishError: Error { case invalid, unsupported, unavailable }
 
 struct Connection {
+    let hardware, firmware: String?
+    let gpsSatellites: Int?
     let uptime: Int
     let outage: Bool
+    let outageCause: String?
     let download, upload, loss: Double
     let latency, quality, obstructed: Double?
     let ethernet: Int
@@ -35,6 +38,12 @@ struct Interruption: Identifiable {
 
 struct History {
     let download, upload, latency, loss: [Double?]
+    let power: [Double?]
+    var averageWatts: Double? {
+        let samples = power.suffix(900).compactMap { $0 }
+        guard !samples.isEmpty else { return nil }
+        return samples.reduce(0, +) / Double(samples.count)
+    }
     let events: [Interruption]
     let since: Date?
     let readAt: Date
@@ -96,6 +105,10 @@ private struct Message {
         let bits = (0..<4).reduce(UInt32(0)) { $0 | (UInt32(b[i + $1]) << ($1 * 8)) }
         let value = Double(Float(bitPattern: bits))
         return value.isFinite && (signed || value >= 0) ? value : nil
+    }
+    func text(_ key: Int) -> String? {
+        guard let raw = chunks[key]?.first, !raw.isEmpty, raw.count <= 256 else { return nil }
+        return String(bytes: raw, encoding: .utf8)
     }
     func nested(_ key: Int, _ keep: Set<Int>) throws -> Message? {
         try chunks[key]?.first.map { try Message($0, keep: keep) }
@@ -184,9 +197,14 @@ struct Dish {
     static func connection(_ bytes: [UInt8]) throws -> Connection {
         let root = try Message(bytes, keep: [2004])
         guard
-            let s = try root.nested(2004, [2, 1003, 1004, 1005, 1007, 1008, 1009, 1011, 1012, 1014, 1016, 1057]),
+            let s = try root.nested(
+                2004, [1, 2, 1003, 1004, 1005, 1007, 1008, 1009, 1011, 1012, 1014, 1015, 1016, 1057]),
             let state = try s.nested(2, [1])
         else { throw DishError.unsupported }
+        let interruption = try s.nested(1014, [2])
+        let cause = interruption?.integers[2].flatMap { reasons[Int(clamping: $0)] }
+        let info = try s.nested(1, [2, 3])
+        let gps = try s.nested(1015, [2])
         let o = try s.nested(1004, [1, 5, 11])
         let alerts = [
             1: "Motor stuck", 2: "Thermal shutdown", 3: "Thermal throttling", 5: "Mast tilted", 6: "Slow Ethernet",
@@ -194,7 +212,9 @@ struct Dish {
         ]
         let a = try s.nested(1005, Set(alerts.keys).union([9]))
         return Connection(
-            uptime: Int(clamping: state.integers[1] ?? 0), outage: s.chunks[1014] != nil,
+            hardware: info?.text(2), firmware: info?.text(3),
+            gpsSatellites: gps?.integers[2].flatMap(Int.init(exactly:)),
+            uptime: Int(clamping: state.integers[1] ?? 0), outage: interruption != nil, outageCause: cause,
             download: (s.floats[1007] ?? 0) / 1e6, upload: (s.floats[1008] ?? 0) / 1e6,
             loss: (s.floats[1003] ?? 0) * 100,
             latency: s.floats[1009], quality: s.floats[1057].map { $0 * 100 },
@@ -212,7 +232,9 @@ struct Dish {
     ]
     static func decodeHistory(_ bytes: [UInt8]) throws -> History {
         let root = try Message(bytes, keep: [2006])
-        guard let h = try root.nested(2006, [1, 1001, 1002, 1003, 1004, 1011]) else { throw DishError.unsupported }
+        guard let h = try root.nested(2006, [1, 1001, 1002, 1003, 1004, 1011, 1012]) else {
+            throw DishError.unsupported
+        }
         let current = h.integers[1] ?? 0
         let log = try h.nested(1011, [1, 2, 3])
         let now = log?.integers[3] ?? 0
@@ -230,6 +252,7 @@ struct Dish {
             upload: h.samples(1004, factor: 1e-6, current: current),
             latency: h.samples(1002, factor: 1, current: current),
             loss: h.samples(1001, factor: 100, current: current),
+            power: h.samples(1012, factor: 1, current: current),
             events: events.values.sorted { $0.id > $1.id },
             since: log?.integers[2].map { Date(timeIntervalSince1970: Double($0) / 1e9) }, readAt: Date())
     }

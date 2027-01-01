@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SkyView: View {
+    @AppStorage("clockFormat") private var clock = ClockFormat.system
     let connection: Connection?
     var focus: FocusState<Target?>.Binding
     @Environment(\.scenePhase) private var phase
@@ -18,7 +19,7 @@ struct SkyView: View {
                     Text("Obstruction map").font(.system(size: 34, weight: .semibold))
                     Spacer()
                     if let map {
-                        Text(map.readAt, style: .time).foregroundStyle(Color.frost)
+                        Text(clock.time(map.readAt)).foregroundStyle(Color.frost)
                     }
                 }
                 if let map {
@@ -41,7 +42,7 @@ struct SkyView: View {
                 estimates
             }
         }
-        .font(.system(size: 25, weight: .medium)).frame(height: 840).padding(.top, 36)
+        .font(.system(size: 25, weight: .medium)).frame(height: 790).padding(.top, 22)
         .task(id: phase) {
             guard phase == .active else {
                 map = nil
@@ -153,7 +154,7 @@ struct SkyView: View {
                 } else if let epoch = reading?.epoch {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Orbit data as of").foregroundStyle(Color.frost)
-                        Text(epoch, format: .dateTime.month().day().hour().minute())
+                        Text(epoch.formatted(.dateTime.month().day()) + "  " + clock.time(epoch))
                     }
                 }
                 Spacer()
@@ -175,7 +176,7 @@ struct SkyView: View {
             Spacer()
             Text(az).frame(width: 150, alignment: .trailing)
             Text(el).frame(width: 170, alignment: .trailing)
-        }.frame(height: 58)
+        }.frame(height: 51)
     }
 }
 

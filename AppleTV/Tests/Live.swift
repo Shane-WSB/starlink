@@ -11,6 +11,9 @@ import Foundation
         print("Dish", s.azimuth as Any, s.elevation as Any)
         print(
             "Outage:", s.outage, "Mbps:", s.download, s.upload, "latency:", s.latency ?? -1, "uptime:", s.elapsed)
+        print(
+            "Hardware", s.hardware ?? "—", "Firmware", s.firmware ?? "—", "GPS", s.gpsSatellites as Any,
+            "Avg watts", h.averageWatts as Any, "samples", h.power.count)
         print("History:", h.download.count, h.upload.count, h.loss.count, h.latency.count)
         print("Last download samples:", h.download.suffix(3))
         print("Completed events:", h.events.count, h.events.first?.duration ?? "none", h.since as Any)
